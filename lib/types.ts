@@ -25,6 +25,27 @@ export type Workspace = {
   name: string;
 };
 
+// The tenant, as seen by the global-admin-only /tenants section. `Workspace`
+// above is the same underlying model, seen through the member-facing shape.
+export type AdminTenant = {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count: { memberships: number; boards: number };
+};
+
+export type TenantMember = {
+  userId: string;
+  name: string;
+  email: string;
+  userIsActive: boolean;
+  role: string;
+  memberSince: string;
+};
+
 export type Board = {
   id: string;
   name: string;

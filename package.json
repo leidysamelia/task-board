@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "seed": "tsx prisma/seed.ts",
+    "pretest": "DATABASE_URL=file:./test.db npx prisma migrate deploy",
     "test": "vitest run"
   },
   "prisma": {

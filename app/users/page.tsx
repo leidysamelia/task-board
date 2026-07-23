@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/current-user";
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
-import { UsersShell } from "@/components/users/UsersShell";
+import { AdminShell } from "@/components/admin/AdminShell";
+import { UsersView } from "@/components/users/UsersView";
 
 export default async function UsersPage() {
   const user = await getCurrentUser();
@@ -15,5 +16,9 @@ export default async function UsersPage() {
     redirect("/");
   }
 
-  return <UsersShell user={user} />;
+  return (
+    <AdminShell user={user} active="users">
+      <UsersView currentUser={user} />
+    </AdminShell>
+  );
 }

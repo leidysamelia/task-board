@@ -5,6 +5,7 @@ import { verifyPassword } from "@/lib/auth/password";
 import { setSessionCookies, setRefreshTokenCookie } from "@/lib/auth/session";
 import { issueRefreshToken } from "@/lib/auth/tokens";
 import { clientIpFromRequest, isRateLimited } from "@/lib/auth/rate-limit";
+import { resolveDefaultTenantId } from "@/lib/auth/tenancy";
 
 const LoginSchema = z.object({
   email: z.string().email(),
@@ -44,11 +45,13 @@ export async function POST(request: Request) {
     );
   }
 
-  await setSessionCookies(user.id, user.role);
+  const tenantId = await resolveDefaultTenantId(user.id);
+  await setSessionCookies(user.id, user.role, tenantId);
   const { token } = await issueRefreshToken(user.id);
   await setRefreshTokenCookie(token);
 
   return NextResponse.json({
     user: { id: user.id, name: user.name, email: user.email, role: user.role },
+    tenantId,
   });
 }

@@ -42,8 +42,12 @@ async function main() {
     },
   });
 
-  const acme = await prisma.workspace.create({ data: { name: "Acme" } });
-  const globex = await prisma.workspace.create({ data: { name: "Globex" } });
+  const acme = await prisma.workspace.create({
+    data: { name: "Acme", slug: "acme" },
+  });
+  const globex = await prisma.workspace.create({
+    data: { name: "Globex", slug: "globex" },
+  });
 
   // Nobody belongs to both workspaces — any UI/API that shows both
   // workspaces' data to a single user is proof the tenant filter is missing.

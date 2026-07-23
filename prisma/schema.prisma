@@ -38,13 +38,22 @@ model RefreshToken {
   @@index([userId])
 }
 
+// The tenant boundary. Every board/task is scoped to exactly one Workspace,
+// and Membership is the (many-to-many) user<->tenant relationship — a user
+// may belong to zero, one, or several workspaces. There is deliberately no
+// separate "Tenant" model: Workspace already fulfills that role end-to-end
+// (see docs/multitenancy.md), and duplicating it would only fragment tenant
+// identity across two overlapping concepts.
 model Workspace {
   id          String       @id @default(cuid())
   name        String
+  slug        String       @unique // stable tenant identifier, e.g. for admin tooling/URLs
+  isActive    Boolean      @default(true) // soft "deactivate tenant" switch — see lib/auth/tenancy.ts
   memberships Membership[]
   boards      Board[]
 
   createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 }
 
 model Membership {
@@ -60,6 +69,7 @@ model Membership {
   createdAt   DateTime  @default(now())
 
   @@unique([userId, workspaceId])
+  @@index([workspaceId])
 }
 
 model Board {
@@ -72,6 +82,9 @@ model Board {
   tasks       Task[]
 
   createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, name]) // board names are only unique within their own tenant
+  @@index([workspaceId])
 }
 
 model Task {
@@ -87,4 +100,6 @@ model Task {
 
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@index([boardId])
 }

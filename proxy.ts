@@ -35,7 +35,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  if (pathname.startsWith("/users") && claims.role !== "ADMIN") {
+  // Coarse, JWT-role-only check — a UX shortcut, not the real gate (see
+  // the Server Component + every /api/users*|/api/tenants* route, which
+  // re-check via `hasPermission()` against the database-verified role).
+  const isAdminSection = pathname.startsWith("/users") || pathname.startsWith("/tenants");
+  if (isAdminSection && claims.role !== "ADMIN") {
     return NextResponse.redirect(new URL("/", request.url));
   }
 

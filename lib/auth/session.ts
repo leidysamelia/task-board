@@ -20,8 +20,12 @@ function refreshTokenTtlSeconds() {
   return Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30) * 24 * 60 * 60;
 }
 
-export async function setSessionCookies(userId: string, role: string) {
-  const accessToken = await signAccessToken({ userId, role });
+export async function setSessionCookies(
+  userId: string,
+  role: string,
+  tenantId: string | null = null
+) {
+  const accessToken = await signAccessToken({ userId, role, tenantId });
   const store = await cookies();
 
   store.set(ACCESS_TOKEN_COOKIE, accessToken, {

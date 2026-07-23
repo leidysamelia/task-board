@@ -9,6 +9,17 @@ export const PERMISSIONS = {
   USERS_TOGGLE_STATUS: "users:toggle-status",
   USERS_DELETE: "users:delete",
   USERS_ASSIGN_ROLE: "users:assign-role",
+
+  // Global tenant (Workspace) administration — creating/deactivating tenants
+  // and managing their membership from *outside* the tenant. This is the
+  // "global admin" capability set; it is intentionally separate from a
+  // tenant's own owner/member Membership.role, which only ever governs what
+  // someone can do *inside* the one workspace they belong to.
+  TENANTS_VIEW: "tenants:view",
+  TENANTS_CREATE: "tenants:create",
+  TENANTS_EDIT: "tenants:edit",
+  TENANTS_TOGGLE_STATUS: "tenants:toggle-status",
+  TENANTS_MANAGE_MEMBERS: "tenants:manage-members",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

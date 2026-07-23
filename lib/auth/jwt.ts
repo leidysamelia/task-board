@@ -18,10 +18,17 @@ function accessTokenTtlMinutes() {
 export type AccessTokenClaims = {
   userId: string;
   role: string;
+  // Advisory only — a UX hint for "which workspace was active last", never
+  // an authorization source. Every tenant-scoped route re-verifies
+  // Membership (and Workspace.isActive) against the database on every
+  // request regardless of this claim; see lib/auth/tenancy.ts. A user with
+  // zero or more than one workspace has this as `null` until they pick one
+  // via POST /api/auth/active-tenant.
+  tenantId: string | null;
 };
 
 export async function signAccessToken(claims: AccessTokenClaims): Promise<string> {
-  return new SignJWT({ role: claims.role })
+  return new SignJWT({ role: claims.role, tenantId: claims.tenantId })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.userId)
     .setIssuedAt()
@@ -43,8 +50,15 @@ export async function verifyAccessToken(
     if (typeof payload.sub !== "string" || typeof payload.role !== "string") {
       return null;
     }
+    if (payload.tenantId !== null && typeof payload.tenantId !== "string") {
+      return null;
+    }
 
-    return { userId: payload.sub, role: payload.role };
+    return {
+      userId: payload.sub,
+      role: payload.role,
+      tenantId: (payload.tenantId as string | null) ?? null,
+    };
   } catch {
     // Covers bad signature, expired token, wrong issuer/audience, malformed input.
     return null;

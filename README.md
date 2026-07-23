@@ -11,20 +11,31 @@ section for account management.
 > tenancy checks, one missing role check) — kept here as the historical assignment.
 > All of it has since been implemented; see below for how auth now works.
 
-## Auth & roles (now implemented)
+## Auth, multitenancy & roles (now implemented)
 
 - **Login** — email + password at `/login`, hashed with bcrypt.
 - **JWT sessions** — short-lived access token (15 min) + a rotating, database-backed
   refresh token (30 days), both in `httpOnly`/`Secure`/`SameSite=Lax` cookies. See
   `lib/auth/` and the auth seam in `lib/current-user.ts`.
-- **Multitenancy** — every workspace/board/task route checks the caller's
-  `Membership` before returning data; cross-workspace requests get `404`.
-- **Roles & permissions** — a global `User.role` (`ADMIN`/`MANAGER`/`USER`, separate
-  from the per-workspace `Membership.role` used for board ownership) gates a fixed
-  permission matrix in `lib/auth/permissions.ts`.
+- **Multitenancy** — `Workspace` is the tenant (shared DB/schema, `workspaceId` as
+  the discriminator). Every workspace/board/task route re-verifies the caller's
+  `Membership` (and that the tenant is active) on every request — cross-tenant
+  requests get `404`, never a peek at what exists elsewhere. A tenant can be
+  deactivated (soft, no data loss), which locks out every one of its members
+  instantly. See [`docs/multitenancy.md`](./docs/multitenancy.md) for the full
+  design.
+- **Roles & permissions** — two independent axes: a **global** `User.role`
+  (`ADMIN`/`MANAGER`/`USER`, gates `/users` and `/tenants`) and a **per-tenant**
+  `Membership.role` (`"owner"`/`"member"`, gates in-workspace actions like board
+  deletion). A global admin never gets implicit access to a tenant's boards/tasks —
+  only to the cross-tenant admin views. Fixed permission matrix in
+  `lib/auth/permissions.ts`.
 - **Users section** (`/users`, `ADMIN` only) — create, list, edit, activate/
   deactivate, delete, and assign roles to users, with built-in guardrails against
   removing the last active admin or acting on your own account.
+- **Tenants section** (`/tenants`, `ADMIN` only) — create tenants, edit/activate/
+  deactivate them, and manage their membership (add/remove/change role), with a
+  guardrail against leaving a tenant with zero owners.
 
 Every place this used to be a vulnerability had a `// VULN(...)` comment — each one
 is now fixed and the marker removed from the code; [`VULN_MAP.md`](./VULN_MAP.md)
@@ -49,7 +60,7 @@ cp .env.example .env     # then set JWT_SECRET to a random 32+ byte value
 npx prisma migrate dev    # creates prisma/dev.db and applies the schema
 npm run seed               # wipes and reseeds demo data, prints login credentials
 npm run dev                 # http://localhost:3000
-npm test                     # runs the vitest unit suite
+npm test                     # applies migrations to a separate prisma/test.db, then runs vitest
 ```
 
 The dev server needs Node 18.18+ (Next.js requirement).
@@ -59,10 +70,11 @@ The dev server needs Node 18.18+ (Next.js requirement).
 - **Users:** Ana (`ana@acme.test`, global `ADMIN`), Beto (`beto@acme.test`, `USER`),
   Carla (`carla@globex.test`, `USER`) — all seeded with the same dev password,
   printed by `npm run seed` (default `changeme123`)
-- **Workspaces:** Acme, Globex — **nobody belongs to both**
+- **Workspaces (tenants):** Acme (`slug: acme`), Globex (`slug: globex`) — **nobody
+  belongs to both**, both active
 - **Memberships:** Ana = owner of Acme · Beto = member of Acme · Carla = owner of Globex
-  (this per-workspace role is separate from the global `ADMIN`/`MANAGER`/`USER` role
-  used to gate the `/users` admin section)
+  (this per-tenant role is separate from the global `ADMIN`/`MANAGER`/`USER` role
+  used to gate the `/users` and `/tenants` admin sections)
 - Each workspace has 2 boards with 3–4 tasks each, mixed statuses, a couple of
   Spanish task titles mixed in
 
@@ -92,15 +104,19 @@ curl -b cookies.txt http://localhost:3000/api/workspaces/<globex-workspace-id>/b
 app/
   login/                    # public login page
   users/                     # admin-only Users section (ADMIN role required)
+  tenants/                    # admin-only Tenants section (ADMIN role required)
   api/
-    auth/                     # login / refresh / logout / me
+    auth/                     # login / refresh / logout / me / active-tenant
     users/                     # Users admin CRUD (ADMIN only)
-    roles/                      # static role list
-    workspaces/ boards/ tasks/   # tenancy-checked board data, see VULN_MAP.md
+    tenants/                    # Tenants (Workspace) admin CRUD + membership (ADMIN only)
+    roles/                       # static role list
+    workspaces/ boards/ tasks/    # tenancy-checked board data, see VULN_MAP.md
   page.tsx                  # renders the board app for the signed-in user
 components/
   users/                    # Users section UI (list, create/edit modal, role chip)
-  ...                        # sidebar, board, columns, cards, modal, theme/lang toggles
+  tenants/                   # Tenants section UI (list, create/edit modal, members modal)
+  admin/                      # shared admin-section chrome (TopBar + nav) for Users/Tenants
+  ...                          # sidebar, board, columns, cards, modal, theme/lang toggles
 lib/
   auth/                     # JWT, password hashing, refresh tokens, permissions,
                               # tenancy/membership checks — the real auth implementation
@@ -110,15 +126,21 @@ lib/
   i18n/                      # es/en dictionaries + context
   theme.tsx                  # light/dark/system theme provider
 prisma/
-  schema.prisma              # User (+ auth fields) / RefreshToken / Workspace /
-                              # Membership / Board / Task
-  seed.ts                     # reseeds demo data with hashed passwords + roles
+  schema.prisma              # User (+ auth fields) / RefreshToken / Workspace
+                              # (the tenant: slug, isActive) / Membership / Board / Task
+  seed.ts                     # reseeds demo data with hashed passwords, roles, slugs
 proxy.ts                    # redirects signed-out/unauthorized requests (UX only —
                               # every route/page re-checks auth itself)
+docs/
+  multitenancy.md            # full multitenancy design doc — read this first if you're
+                              # touching tenancy/isolation code
 ```
 
 ## Docs
 
+- [`docs/multitenancy.md`](./docs/multitenancy.md) — multitenancy architecture, data
+  model, tenant-resolution flow, JWT claims, global vs. tenant roles, how to create a
+  tenant, migrations, seeds, and how the isolation tests work
 - [`EXERCISE.md`](./EXERCISE.md) — the staged assignment (AuthN → Multitenancy → AuthZ)
 - [`VULN_MAP.md`](./VULN_MAP.md) — every `// VULN(...)` marker, where it lives, and
   what slide concept it maps to
