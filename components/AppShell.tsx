@@ -1,16 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n/context";
-import type { Board, Member, Status, Task, Workspace } from "@/lib/types";
+import type { AuthUser, Board, Member, Status, Task, Workspace } from "@/lib/types";
+import { apiFetch } from "@/lib/http";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { BoardView } from "./BoardView";
 
 const SIDEBAR_KEY = "task-board-sidebar-collapsed";
 
-export function AppShell({ userName }: { userName: string }) {
+export function AppShell({ user }: { user: AuthUser }) {
   const t = useT();
+  const router = useRouter();
+
+  const handleLogout = useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }, [router]);
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [boardsByWorkspace, setBoardsByWorkspace] = useState<
@@ -43,7 +53,7 @@ export function AppShell({ userName }: { userName: string }) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/workspaces");
+        const res = await apiFetch("/api/workspaces");
         if (!res.ok) throw new Error("failed");
         const data = await res.json();
         if (cancelled) return;
@@ -52,7 +62,7 @@ export function AppShell({ userName }: { userName: string }) {
 
         const entries = await Promise.all(
           ws.map(async (w) => {
-            const bRes = await fetch(`/api/workspaces/${w.id}/boards`);
+            const bRes = await apiFetch(`/api/workspaces/${w.id}/boards`);
             const bData = await bRes.json();
             return [w.id, bData.boards as Board[]] as const;
           })
@@ -81,8 +91,8 @@ export function AppShell({ userName }: { userName: string }) {
     (async () => {
       try {
         const [tRes, mRes] = await Promise.all([
-          fetch(`/api/boards/${selectedBoard.id}/tasks`),
-          fetch(`/api/workspaces/${selectedBoard.workspaceId}/members`),
+          apiFetch(`/api/boards/${selectedBoard.id}/tasks`),
+          apiFetch(`/api/workspaces/${selectedBoard.workspaceId}/members`),
         ]);
         const tData = await tRes.json();
         const mData = await mRes.json();
@@ -112,7 +122,7 @@ export function AppShell({ userName }: { userName: string }) {
       };
       setTasks((prev) => [...prev, optimistic]);
       try {
-        const res = await fetch(`/api/boards/${selectedBoard.id}/tasks`, {
+        const res = await apiFetch(`/api/boards/${selectedBoard.id}/tasks`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title }),
@@ -121,7 +131,7 @@ export function AppShell({ userName }: { userName: string }) {
         const data = await res.json();
         const created: Task = { ...data.task, status };
         if (status !== "todo") {
-          await fetch(`/api/tasks/${created.id}`, {
+          await apiFetch(`/api/tasks/${created.id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ status }),
@@ -145,7 +155,7 @@ export function AppShell({ userName }: { userName: string }) {
         prev.map((tk) => (tk.id === taskId ? { ...tk, status } : tk))
       );
       try {
-        const res = await fetch(`/api/tasks/${taskId}`, {
+        const res = await apiFetch(`/api/tasks/${taskId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status }),
@@ -178,7 +188,7 @@ export function AppShell({ userName }: { userName: string }) {
         )
       );
       try {
-        const res = await fetch(`/api/tasks/${taskId}`, {
+        const res = await apiFetch(`/api/tasks/${taskId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(updates),
@@ -201,7 +211,7 @@ export function AppShell({ userName }: { userName: string }) {
       const previous = tasks;
       setTasks((prev) => prev.filter((tk) => tk.id !== taskId));
       try {
-        const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
+        const res = await apiFetch(`/api/tasks/${taskId}`, { method: "DELETE" });
         if (!res.ok) throw new Error("failed");
       } catch {
         setTasks(previous);
@@ -218,7 +228,7 @@ export function AppShell({ userName }: { userName: string }) {
 
   return (
     <div className="flex h-screen flex-col">
-      <TopBar userName={userName} />
+      <TopBar user={user} onLogout={handleLogout} />
       <div className="flex flex-1 overflow-hidden">
         <Sidebar
           workspaces={workspaces}
@@ -227,6 +237,7 @@ export function AppShell({ userName }: { userName: string }) {
           onSelectBoard={setSelectedBoard}
           collapsed={collapsed}
           onToggleCollapsed={toggleCollapsed}
+          showUsersLink={hasPermission(user.role, PERMISSIONS.USERS_VIEW)}
         />
         <main className="flex-1 overflow-hidden">
           {error && (

@@ -1,23 +1,28 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/current-user";
+import { getTaskWithMembership } from "@/lib/auth/tenancy";
 
 const VALID_STATUSES = ["todo", "doing", "done"];
 
-// VULN(authn): route trusts getCurrentUser() unconditionally and never returns 401.
-// Students: reject unauthenticated requests with 401 before doing any work.
-//
-// VULN(multitenancy) / IDOR: updates a task by id with no check that the
-// task's board belongs to a workspace the caller is a member of. Any caller
-// who knows (or guesses/enumerates) a task id can edit it — classic IDOR.
-// Students: load the task's board -> workspace, verify membership, and
-// return 404/403 otherwise.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  await getCurrentUser();
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { id: taskId } = await params;
+
+  // The task id alone doesn't tell us the workspace — walk task -> board ->
+  // workspace before trusting it (this is the IDOR fix from VULN_MAP).
+  const { task, membership } = await getTaskWithMembership(user.id, taskId);
+  if (!task || !membership) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
   const body = await request.json();
 
   const data: { title?: string; status?: string; assigneeId?: string | null } =
@@ -33,27 +38,30 @@ export async function PATCH(
     data.assigneeId = body.assigneeId;
   }
 
-  const task = await prisma.task.update({
+  const updated = await prisma.task.update({
     where: { id: taskId },
     data,
     include: { assignee: true },
   });
 
-  return NextResponse.json({ task });
+  return NextResponse.json({ task: updated });
 }
 
-// VULN(authn): route trusts getCurrentUser() unconditionally and never returns 401.
-// Students: reject unauthenticated requests with 401 before doing any work.
-//
-// VULN(multitenancy) / IDOR: deletes a task by id with no check that it
-// belongs to a workspace the caller is a member of. Students: verify
-// membership on the task's board's workspace before deleting.
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  await getCurrentUser();
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { id: taskId } = await params;
+
+  const { task, membership } = await getTaskWithMembership(user.id, taskId);
+  if (!task || !membership) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 
   await prisma.task.delete({ where: { id: taskId } });
 

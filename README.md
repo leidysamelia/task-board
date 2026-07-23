@@ -2,97 +2,119 @@
 
 A Trello-lite team task board built with **Next.js (App Router)**, **Prisma**, and
 **SQLite**. It's a fully working app — boards, drag-and-drop cards, light/dark theme,
-EN/ES UI — with one deliberate catch: **it ships with no authentication and no
-multitenancy**. Those are the two things you'll build in this module.
+EN/ES UI — with real **JWT-based authentication**, **workspace multitenancy**, and
+**role-based authorization** (`ADMIN`/`MANAGER`/`USER`) with an admin-only **Users**
+section for account management.
 
-## What's actually missing
+> **Note:** [`EXERCISE.md`](./EXERCISE.md) and [`VULN_MAP.md`](./VULN_MAP.md)
+> describe this repo's *original* state as a security-training starter (no auth, no
+> tenancy checks, one missing role check) — kept here as the historical assignment.
+> All of it has since been implemented; see below for how auth now works.
 
-- **AuthN** — there's no login screen, no session, no password anywhere. Every
-  request is treated as the same hardcoded user (Ana), defined in
-  `lib/current-user.ts`.
-- **Multitenancy** — the database has two workspaces ("Acme" and "Globex") that
-  share nothing, but every API route queries by `workspaceId` / `boardId` directly
-  with **no check** that the current user actually belongs to that workspace. Any
-  user can read or write any workspace's data.
-- **AuthZ** — a couple of actions (deleting a board) are meant to be owner-only, but
-  there's no role check anywhere, so any member can do them.
+## Auth & roles (now implemented)
 
-Every place this matters is marked in the code with a `// VULN(...)` comment. See
-[`VULN_MAP.md`](./VULN_MAP.md) for the full list, and [`EXERCISE.md`](./EXERCISE.md)
-for the assignment that walks you through fixing all of it.
+- **Login** — email + password at `/login`, hashed with bcrypt.
+- **JWT sessions** — short-lived access token (15 min) + a rotating, database-backed
+  refresh token (30 days), both in `httpOnly`/`Secure`/`SameSite=Lax` cookies. See
+  `lib/auth/` and the auth seam in `lib/current-user.ts`.
+- **Multitenancy** — every workspace/board/task route checks the caller's
+  `Membership` before returning data; cross-workspace requests get `404`.
+- **Roles & permissions** — a global `User.role` (`ADMIN`/`MANAGER`/`USER`, separate
+  from the per-workspace `Membership.role` used for board ownership) gates a fixed
+  permission matrix in `lib/auth/permissions.ts`.
+- **Users section** (`/users`, `ADMIN` only) — create, list, edit, activate/
+  deactivate, delete, and assign roles to users, with built-in guardrails against
+  removing the last active admin or acting on your own account.
+
+Every place this used to be a vulnerability had a `// VULN(...)` comment — each one
+is now fixed and the marker removed from the code; [`VULN_MAP.md`](./VULN_MAP.md)
+stays as the historical record of what was there and why.
 
 ## Stack
 
 - Next.js (App Router, TypeScript), route handlers under `app/api/**`
 - Prisma ORM + SQLite (`prisma/dev.db`, gitignored)
+- `jose` (JWT sign/verify, Edge-compatible) + `bcryptjs` (password hashing) + `zod`
+  (request validation)
 - `@dnd-kit` for drag-and-drop
 - Tailwind CSS, themed through CSS variables (light/dark/system)
 - A small hand-rolled i18n dictionary (`es` default, `en` toggle in the top bar)
-
-No auth library, no NextAuth/Auth.js, no JWT — that's on purpose. Pick whatever
-approach you want for the exercise.
+- `vitest` for unit tests (`lib/auth/**/__tests__`)
 
 ## Running it
 
 ```bash
 npm install
-npx prisma migrate dev   # creates prisma/dev.db and applies the schema
-npm run seed              # wipes and reseeds demo data, prints workspace IDs
-npm run dev                # http://localhost:3000
+cp .env.example .env     # then set JWT_SECRET to a random 32+ byte value
+npx prisma migrate dev    # creates prisma/dev.db and applies the schema
+npm run seed               # wipes and reseeds demo data, prints login credentials
+npm run dev                 # http://localhost:3000
+npm test                     # runs the vitest unit suite
 ```
 
 The dev server needs Node 18.18+ (Next.js requirement).
 
 ### Seed data
 
-- **Users:** Ana (`ana@acme.test`), Beto (`beto@acme.test`), Carla (`carla@globex.test`)
+- **Users:** Ana (`ana@acme.test`, global `ADMIN`), Beto (`beto@acme.test`, `USER`),
+  Carla (`carla@globex.test`, `USER`) — all seeded with the same dev password,
+  printed by `npm run seed` (default `changeme123`)
 - **Workspaces:** Acme, Globex — **nobody belongs to both**
 - **Memberships:** Ana = owner of Acme · Beto = member of Acme · Carla = owner of Globex
+  (this per-workspace role is separate from the global `ADMIN`/`MANAGER`/`USER` role
+  used to gate the `/users` admin section)
 - Each workspace has 2 boards with 3–4 tasks each, mixed statuses, a couple of
   Spanish task titles mixed in
 
-The dev-stub user (`getCurrentUser()`) is always **Ana**, an Acme-only user. Run
-`npm run seed` again any time to reset the database and reprint fresh workspace IDs.
+Run `npm run seed` again any time to reset the database and reprint fresh
+workspace IDs and the dev password.
 
-## Try the vulnerability
+## The vulnerability — now fixed
 
-With the dev server running and the database freshly seeded, grab the Globex
-workspace ID from the seed output (or from `GET /api/workspaces`), then ask for its
-boards while logged in as Ana — an Acme-only user:
+The README used to walk through `curl`-ing another workspace's boards as a
+logged-in-as-Ana dev stub, with no session or membership check anywhere. With real
+auth in place, the same request now requires a valid session (`401` without one)
+and returns `404` if the caller isn't a member of that workspace:
 
 ```bash
-curl http://localhost:3000/api/workspaces/<globex-workspace-id>/boards
-```
+# Log in as Ana, then try to read Globex's boards — she's Acme-only.
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ana@acme.test","password":"changeme123"}'
 
-Example run against this repo's seed data:
-
+curl -b cookies.txt http://localhost:3000/api/workspaces/<globex-workspace-id>/boards
+# -> {"error":"Not found"} (404)
 ```
-$ curl http://localhost:3000/api/workspaces/cmrwl55bf000442kn7gsqug98/boards
-{"boards":[
-  {"id":"cmrwl55kq000g42kn5p5rutzr","name":"Q3 Roadmap","workspaceId":"cmrwl55bf000442kn7gsqug98", ...},
-  {"id":"cmrwl55m5000i42kn80bdko5x","name":"Customer Support","workspaceId":"cmrwl55bf000442kn7gsqug98", ...}
-]}
-```
-
-Ana gets Globex's boards back, in full — she's never been a member of that
-workspace. Nothing in the request proves who's asking, and nothing in the query
-checks whether they're allowed to ask. That's the whole exercise in one `curl`.
 
 ## Project layout
 
 ```
 app/
-  api/                    # route handlers — all currently open, see VULN_MAP.md
-  page.tsx                # renders the board app for getCurrentUser()
-components/                # UI: sidebar, board, columns, cards, modal, theme/lang toggles
+  login/                    # public login page
+  users/                     # admin-only Users section (ADMIN role required)
+  api/
+    auth/                     # login / refresh / logout / me
+    users/                     # Users admin CRUD (ADMIN only)
+    roles/                      # static role list
+    workspaces/ boards/ tasks/   # tenancy-checked board data, see VULN_MAP.md
+  page.tsx                  # renders the board app for the signed-in user
+components/
+  users/                    # Users section UI (list, create/edit modal, role chip)
+  ...                        # sidebar, board, columns, cards, modal, theme/lang toggles
 lib/
-  current-user.ts          # <-- AUTH SEAM. Replace this.
+  auth/                     # JWT, password hashing, refresh tokens, permissions,
+                              # tenancy/membership checks — the real auth implementation
+  current-user.ts          # AUTH SEAM — reads the real session, returns the DB user
   prisma.ts                 # Prisma client singleton
+  http.ts                   # client fetch() wrapper with 401 -> refresh -> retry
   i18n/                      # es/en dictionaries + context
   theme.tsx                  # light/dark/system theme provider
 prisma/
-  schema.prisma              # User / Workspace / Membership / Board / Task
-  seed.ts                     # reseeds demo data
+  schema.prisma              # User (+ auth fields) / RefreshToken / Workspace /
+                              # Membership / Board / Task
+  seed.ts                     # reseeds demo data with hashed passwords + roles
+proxy.ts                    # redirects signed-out/unauthorized requests (UX only —
+                              # every route/page re-checks auth itself)
 ```
 
 ## Docs

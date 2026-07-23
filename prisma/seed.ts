@@ -1,6 +1,11 @@
 import { PrismaClient } from "@prisma/client";
+import { hashPassword } from "../lib/auth/password";
 
 const prisma = new PrismaClient();
+
+// Dev-only seed password for every seeded account. Never used outside a
+// freshly reseeded local dev.db — rotate immediately in any shared environment.
+const SEED_PASSWORD = "changeme123";
 
 async function main() {
   // Clear existing data (SQLite dev database, safe to wipe on reseed).
@@ -10,14 +15,31 @@ async function main() {
   await prisma.workspace.deleteMany();
   await prisma.user.deleteMany();
 
+  const passwordHash = await hashPassword(SEED_PASSWORD);
+
   const ana = await prisma.user.create({
-    data: { email: "ana@acme.test", name: "Ana" },
+    data: {
+      email: "ana@acme.test",
+      name: "Ana",
+      passwordHash,
+      role: "ADMIN",
+    },
   });
   const beto = await prisma.user.create({
-    data: { email: "beto@acme.test", name: "Beto" },
+    data: {
+      email: "beto@acme.test",
+      name: "Beto",
+      passwordHash,
+      role: "USER",
+    },
   });
   const carla = await prisma.user.create({
-    data: { email: "carla@globex.test", name: "Carla" },
+    data: {
+      email: "carla@globex.test",
+      name: "Carla",
+      passwordHash,
+      role: "USER",
+    },
   });
 
   const acme = await prisma.workspace.create({ data: { name: "Acme" } });
@@ -129,21 +151,22 @@ async function main() {
   });
 
   console.log("\nSeed complete.\n");
-  console.log("Users:");
-  console.log(`  Ana   (${ana.email})  — owner of Acme`);
-  console.log(`  Beto  (${beto.email}) — member of Acme`);
-  console.log(`  Carla (${carla.email}) — owner of Globex`);
+  console.log("Users (all share the same dev password below):");
+  console.log(`  Ana   (${ana.email})  — global ADMIN · owner of Acme`);
+  console.log(`  Beto  (${beto.email}) — global USER  · member of Acme`);
+  console.log(`  Carla (${carla.email}) — global USER  · owner of Globex`);
+  console.log(`\nDev password for every seeded user: ${SEED_PASSWORD}`);
   console.log("\nWorkspaces:");
   console.log(`  Acme   -> ${acme.id}`);
   console.log(`  Globex -> ${globex.id}`);
   console.log(
-    "\nNobody belongs to both workspaces. The dev stub user is Ana (Acme-only)."
+    "\nNobody belongs to both workspaces — log in as Ana to confirm she can no"
   );
   console.log(
-    `Try: curl http://localhost:3000/api/workspaces/${globex.id}/boards`
+    `longer read Globex's boards: POST /api/auth/login, then GET`
   );
   console.log(
-    "  -> Ana can currently read Globex's boards. That's the vulnerability.\n"
+    `/api/workspaces/${globex.id}/boards (expect 404).\n`
   );
 }
 

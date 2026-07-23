@@ -1,47 +1,40 @@
 import { prisma } from "@/lib/prisma";
+import { getSessionClaims } from "@/lib/auth/session";
 
 /**
  * ============================================================================
- *  AUTH SEAM — THIS IS THE ONE PLACE REAL AUTHENTICATION PLUGS IN.
+ *  AUTH SEAM
  * ============================================================================
+ * `getCurrentUser()` reads the signed-in user from the real JWT session
+ * (see `lib/auth/session.ts`), not a hardcoded stub. It returns `null` when
+ * there is no valid session — every caller (route handler or Server
+ * Component) MUST check for `null` and respond accordingly (401 for API
+ * routes, redirect to `/login` for pages) before doing any work.
  *
- * There is no login screen, no session, and no password anywhere in this
- * codebase. `getCurrentUser()` is a hardcoded stub: it always returns the
- * same user (Ana, from the "Acme" workspace) regardless of who is actually
- * making the request — there IS no "actually making the request", because
- * nothing here reads cookies, headers, or a session store.
- *
- * Every route handler in `app/api/**` calls this function and trusts its
- * result unconditionally. That is `// VULN(authn)` at every call site: an
- * unauthenticated caller gets treated exactly like Ana, every time.
- *
- * Students: replace this function's internals with real session/token
- * lookup (NextAuth/Auth.js, Lucia, iron-session, your own JWT — your
- * choice). Concretely:
- *
- *   1. Read the session (cookie, header, whatever your auth library uses)
- *      from the incoming request.
- *   2. If there is no valid session, the CALLER (the route handler) must
- *      return 401 before doing any work — this function alone can't do
- *      that because it doesn't have access to the Response object.
- *   3. If there is a valid session, look up and return the real user it
- *      belongs to, instead of the hardcoded Ana record below.
- *
- * Do not just make this function "smarter" — the point is for every route
- * that calls it to also add an explicit unauthenticated check. Search the
- * codebase for `// VULN(authn)` to find every place that needs one.
+ * The user's `role`/`isActive` are always re-read from the database here,
+ * never trusted from the JWT's claims — a role change or account
+ * deactivation must take effect on the very next request, not wait for the
+ * access token to expire. The JWT itself only proves *who* is asking.
  * ============================================================================
  */
-export async function getCurrentUser() {
+export type CurrentUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  isActive: boolean;
+};
+
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  const claims = await getSessionClaims();
+  if (!claims) return null;
+
   const user = await prisma.user.findUnique({
-    where: { email: "ana@acme.test" },
+    where: { id: claims.userId },
+    select: { id: true, email: true, name: true, role: true, isActive: true },
   });
 
-  if (!user) {
-    throw new Error(
-      "Dev stub user not found — did you run `npm run seed`? getCurrentUser() expects ana@acme.test to exist."
-    );
-  }
+  if (!user || !user.isActive) return null;
 
   return user;
 }

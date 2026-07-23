@@ -8,13 +8,34 @@ datasource db {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  email        String       @unique
-  name         String
-  memberships  Membership[]
-  tasks        Task[]       @relation("AssignedTasks")
+  id            String         @id @default(cuid())
+  email         String         @unique
+  name          String
+  passwordHash  String
+  role          String         @default("USER") // "ADMIN" | "MANAGER" | "USER" — global system role, separate from per-workspace Membership.role
+  isActive      Boolean        @default(true)
+  memberships   Membership[]
+  tasks         Task[]         @relation("AssignedTasks")
+  refreshTokens RefreshToken[]
 
-  createdAt    DateTime     @default(now())
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model RefreshToken {
+  id                  String    @id @default(cuid())
+  tokenHash           String    @unique
+
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId              String
+
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  replacedByTokenHash String?
+
+  createdAt           DateTime  @default(now())
+
+  @@index([userId])
 }
 
 model Workspace {

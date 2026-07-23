@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useT } from "@/lib/i18n/context";
 import type { Board, Workspace } from "@/lib/types";
 
@@ -11,6 +12,7 @@ export function Sidebar({
   onSelectBoard,
   collapsed,
   onToggleCollapsed,
+  showUsersLink = false,
 }: {
   workspaces: Workspace[];
   boardsByWorkspace: Record<string, Board[]>;
@@ -18,6 +20,7 @@ export function Sidebar({
   onSelectBoard: (board: Board) => void;
   collapsed: boolean;
   onToggleCollapsed: () => void;
+  showUsersLink?: boolean;
 }) {
   const t = useT();
 
@@ -46,6 +49,17 @@ export function Sidebar({
       style={{ borderColor: "var(--border)", width: 232, background: "var(--surface)" }}
       aria-label={t("sidebar.workspaces")}
     >
+      {showUsersLink && (
+        <div className="px-2 pt-2">
+          <Link
+            href="/users"
+            className="block w-full truncate rounded-md px-2 py-1.5 text-left text-[13px] font-medium hover:opacity-80"
+            style={{ color: "var(--text)" }}
+          >
+            {t("users.navItem")}
+          </Link>
+        </div>
+      )}
       <div className="flex items-center justify-between px-3 pt-3 pb-1">
         <span
           className="text-xs font-semibold uppercase tracking-wide"
